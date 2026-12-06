@@ -29,15 +29,7 @@ const getKeyDisplay = ({ key, layout, remaps, activeLayer, explicitSymbols, remo
     return {
       display: storedVal,
       isPlaceholder: false,
-      shrink: false
-    };
-  }
-
-  if (storedLevels) {
-    return {
-      display: '',
-      isPlaceholder: false,
-      shrink: false
+      shrink: storedVal.length > 3
     };
   }
 

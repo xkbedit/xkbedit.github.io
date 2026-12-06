@@ -21,6 +21,11 @@ const KeyEditor = ({
 }) => {
   if (!editor) return null;
 
+  const baseLayer = activeLayer >= 2 ? 2 : 0;
+  const shiftLayer = activeLayer >= 2 ? 3 : 1;
+  const baseLabel = activeLayer >= 2 ? 'Types (AltGr)' : 'Types';
+  const shiftLabel = activeLayer >= 2 ? 'Shift (AltGr)' : 'Shift';
+
   return e(
     'div',
     {
@@ -113,12 +118,24 @@ const KeyEditor = ({
           e(
             'label',
             { className: 'field-row' },
-            e('span', null, 'Types'),
+            e('span', null, baseLabel),
             e('input', {
               className: 'rebind-input',
-              value: getLayerValue(editor.key, activeLayer),
-              onChange: event => updateSplitTypes(event.target.value),
-              autoFocus: true
+              value: getLayerValue(editor.key, baseLayer),
+              onChange: event => updateSplitTypes(event.target.value, baseLayer),
+              autoFocus: activeLayer === baseLayer
+            })
+          ),
+          e(
+            'label',
+            { className: 'field-row' },
+            e('span', null, shiftLabel),
+            e('input', {
+              className: 'rebind-input',
+              value: getLayerValue(editor.key, shiftLayer),
+              placeholder: 'VoidSymbol',
+              onChange: event => updateSplitTypes(event.target.value, shiftLayer),
+              autoFocus: activeLayer === shiftLayer
             })
           ),
           e(
