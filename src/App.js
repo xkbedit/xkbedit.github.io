@@ -14,6 +14,7 @@ const {
 } = require('./utils/layout');
 const { createRemapsLua, parseRemapsLua } = require('./utils/remapsLua');
 const { parseToolscreenLayout } = require('./utils/toolscreen');
+const { decodeTokenToState, encodeStateToToken } = require('./utils/urlCodec');
 const { createXkbSnippet, parseXkbSymbols } = require('./utils/xkbSymbols');
 
 const e = React.createElement;
@@ -44,7 +45,8 @@ const getStoredState = () => {
         : undefined,
       keyboardLayout: KEY_LAYOUTS.some(item => item.id === parsed.keyboardLayout) ? parsed.keyboardLayout : undefined,
       removeUsedDefaults: typeof parsed.removeUsedDefaults === 'boolean' ? parsed.removeUsedDefaults : undefined,
-      remapsTakePriority: typeof parsed.remapsTakePriority === 'boolean' ? parsed.remapsTakePriority : undefined
+      remapsTakePriority: typeof parsed.remapsTakePriority === 'boolean' ? parsed.remapsTakePriority : undefined,
+      legacyRemapsFormat: typeof parsed.legacyRemapsFormat === 'boolean' ? parsed.legacyRemapsFormat : undefined
     };
   } catch (error) {
     return {};
@@ -64,7 +66,7 @@ const saveStoredState = state => {
   }
 };
 
-const App = () => {
+const App = ({ initialRouteToken = null }) => {
   const storedState = React.useMemo(getStoredState, []);
   const [layout, setLayout] = React.useState(() => storedState.layout || buildInitialLayout());
   const [remaps, setRemaps] = React.useState(() => storedState.remaps || {});
@@ -77,8 +79,12 @@ const App = () => {
   const [keyEditor, setKeyEditor] = React.useState(null);
   const [removeUsedDefaults, setRemoveUsedDefaults] = React.useState(() => storedState.removeUsedDefaults ?? true);
   const [remapsTakePriority, setRemapsTakePriority] = React.useState(() => storedState.remapsTakePriority ?? true);
+  const [legacyRemapsFormat, setLegacyRemapsFormat] = React.useState(() => storedState.legacyRemapsFormat ?? false);
   const [showToolscreenHelp, setShowToolscreenHelp] = React.useState(false);
   const [showDownloadHelp, setShowDownloadHelp] = React.useState(false);
+  const [shareModal, setShareModal] = React.useState(null);
+  const [copiedField, setCopiedField] = React.useState('');
+  const [isHydratingUrl, setIsHydratingUrl] = React.useState(() => Boolean(initialRouteToken));
   const fileInputRef = React.useRef(null);
   const xkbFileInputRef = React.useRef(null);
   const remapsFileInputRef = React.useRef(null);
@@ -140,9 +146,46 @@ const App = () => {
     [activeLayout, activeTriggers, keyRows, remapsTakePriority, removeUsedDefaults]
   );
 
-  const remapsLua = React.useMemo(() => createRemapsLua(activeRemaps, activeTriggers), [activeRemaps, activeTriggers]);
+  const remapsLua = React.useMemo(
+    () => createRemapsLua(activeRemaps, activeTriggers, { legacyFormat: legacyRemapsFormat }),
+    [activeRemaps, activeTriggers, legacyRemapsFormat]
+  );
 
   React.useEffect(() => {
+    if (!initialRouteToken) return;
+    let cancelled = false;
+
+    decodeTokenToState(initialRouteToken)
+      .then(decoded => {
+        if (cancelled) return;
+        setLayout(decoded.layout);
+        setRemaps(decoded.remaps);
+        setTriggers(decoded.triggers);
+        setKeyModes(decoded.keyModes);
+        setKeyboardLayout(decoded.keyboardLayout);
+        setRemoveUsedDefaults(decoded.removeUsedDefaults);
+        setRemapsTakePriority(decoded.remapsTakePriority);
+        setLegacyRemapsFormat(decoded.legacyRemapsFormat);
+        setActiveKey(null);
+        setKeyEditor(null);
+        setActiveLayer(0);
+        setImportStatus('Loaded layout from shared URL.');
+      })
+      .catch(error => {
+        if (cancelled) return;
+        setImportStatus(`Could not load layout from URL: ${error.message}`);
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydratingUrl(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialRouteToken]);
+
+  React.useEffect(() => {
+    if (isHydratingUrl) return;
     saveStoredState({
       layout,
       remaps,
@@ -151,9 +194,10 @@ const App = () => {
       activeLayer,
       keyboardLayout,
       removeUsedDefaults,
-      remapsTakePriority
+      remapsTakePriority,
+      legacyRemapsFormat
     });
-  }, [activeLayer, keyboardLayout, keyModes, layout, remaps, remapsTakePriority, removeUsedDefaults, triggers]);
+  }, [activeLayer, isHydratingUrl, keyboardLayout, keyModes, layout, legacyRemapsFormat, remaps, remapsTakePriority, removeUsedDefaults, triggers]);
 
   React.useEffect(() => {
     const handleKeyDown = event => {
@@ -163,6 +207,7 @@ const App = () => {
       setActiveKey(null);
       setShowToolscreenHelp(false);
       setShowDownloadHelp(false);
+      setShareModal(null);
     };
 
     document.addEventListener('keydown', handleKeyDown);
@@ -291,7 +336,7 @@ const App = () => {
     setKeyEditor(current => current ? { ...current, mode } : current);
   };
 
-  const updateSplitTypes = value => {
+  const updateSplitTypes = (value, targetLayer = activeLayer) => {
     if (!keyEditor) return;
 
     setKeyModeForCode(keyEditor.key.code, 'split');
@@ -302,7 +347,7 @@ const App = () => {
         ? [...copy[keyEditor.key.code]]
         : [undefined, undefined, undefined, undefined];
 
-      currentLevels[activeLayer] = value;
+      currentLevels[targetLayer] = value;
       copy[keyEditor.key.code] = currentLevels;
       return copy;
     });
@@ -378,6 +423,45 @@ const App = () => {
       setActiveKey(null);
       setKeyEditor(null);
       setImportStatus('');
+      if (window.location.pathname !== '/') {
+        window.history.replaceState(null, '', '/');
+      }
+    }
+  };
+
+  const openShareModal = async () => {
+    try {
+      setCopiedField('');
+      const token = await encodeStateToToken({
+        layout,
+        remaps,
+        triggers,
+        keyModes,
+        keyboardLayout,
+        removeUsedDefaults,
+        remapsTakePriority,
+        legacyRemapsFormat
+      });
+      const origin = window.location.origin;
+      window.history.replaceState(null, '', `/${token}`);
+      setShareModal({
+        token,
+        uiUrl: `${origin}/${token}`,
+        xkbUrl: `${origin}/${token}.xkb`,
+        luaUrl: `${origin}/${token}.lua`
+      });
+    } catch (error) {
+      setImportStatus(`Could not encode share URL: ${error.message}`);
+    }
+  };
+
+  const copyShareUrl = async (field, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(current => (current === field ? '' : current)), 1600);
+    } catch (error) {
+      setImportStatus(`Could not copy URL: ${error.message}`);
     }
   };
 
@@ -555,6 +639,7 @@ const App = () => {
         e('button', { type: 'button', className: 'text-action text-action--strong', onClick: () => setShowToolscreenHelp(true) }, 'Import Toolscreen'),
         e('button', { type: 'button', className: 'text-action text-action--strong', onClick: () => xkbFileInputRef.current.click() }, 'Import xkb_symbols'),
         e('button', { type: 'button', className: 'text-action text-action--strong', onClick: () => remapsFileInputRef.current.click() }, 'Import remaps.lua'),
+        e('button', { type: 'button', className: 'text-action text-action--strong', onClick: openShareModal }, 'Share URL'),
         e('button', { type: 'button', className: 'text-action', onClick: resetLayout }, 'Reset')
       ),
       e('input', {
@@ -612,6 +697,64 @@ const App = () => {
           'div',
           { className: 'modal-actions' },
           e('button', { type: 'button', className: 'text-action text-action--strong', onClick: () => setShowDownloadHelp(false) }, 'Close')
+        )
+      )
+    ),
+    shareModal && e(
+      'div',
+      { className: 'modal-backdrop', onClick: () => setShareModal(null) },
+      e(
+        'div',
+        { className: 'import-modal share-modal', role: 'dialog', 'aria-modal': 'true', onClick: event => event.stopPropagation() },
+        e('h2', null, 'Share Layout (Brotli URL)'),
+        e(
+          'div',
+          { className: 'share-rows' },
+          [
+            { key: 'ui', label: 'UI Link (auto-loads layout)', value: shareModal.uiUrl },
+            { key: 'xkb', label: 'XKB Symbols API (.xkb)', value: shareModal.xkbUrl },
+            { key: 'lua', label: 'Remaps Lua API (.lua)', value: shareModal.luaUrl }
+          ].map(item =>
+            e(
+              'div',
+              { key: item.key, className: 'share-row' },
+              e('span', { className: 'share-label' }, item.label),
+              e(
+                'div',
+                { className: 'share-input-row' },
+                e('input', {
+                  className: 'rebind-input',
+                  value: item.value,
+                  readOnly: true,
+                  onFocus: evt => evt.target.select()
+                }),
+                e(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'trigger-picker-button',
+                    onClick: () => copyShareUrl(item.key, item.value)
+                  },
+                  copiedField === item.key ? 'Copied' : 'Copy'
+                ),
+                e(
+                  'a',
+                  {
+                    className: 'trigger-picker-button share-open-link',
+                    href: item.value,
+                    target: '_blank',
+                    rel: 'noopener noreferrer'
+                  },
+                  'Open'
+                )
+              )
+            )
+          )
+        ),
+        e(
+          'div',
+          { className: 'modal-actions' },
+          e('button', { type: 'button', className: 'text-action text-action--strong', onClick: () => setShareModal(null) }, 'Close')
         )
       )
     ),
@@ -690,6 +833,25 @@ const App = () => {
             onChange: event => setRemapsTakePriority(event.target.checked)
           }),
           e('span', null, 'Remaps before XKB')
+        ),
+        e(
+          'label',
+          { className: 'option-toggle' },
+          e('input', {
+            type: 'checkbox',
+            checked: legacyRemapsFormat,
+            onChange: event => setLegacyRemapsFormat(event.target.checked)
+          }),
+          e('span', null, 'Legacy remaps.lua format')
+        ),
+        e(
+          'button',
+          {
+            type: 'button',
+            className: 'text-action text-action--strong',
+            onClick: openShareModal
+          },
+          'Share URL'
         ),
         e(
           'button',

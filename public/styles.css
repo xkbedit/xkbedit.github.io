@@ -192,6 +192,49 @@ button {
   border-top: 1px solid var(--line-soft);
 }
 
+.share-modal {
+  width: min(100%, 540px);
+}
+
+.share-rows {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.share-row {
+  display: grid;
+  gap: 5px;
+}
+
+.share-label {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.share-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px;
+}
+
+.share-open-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.raw-output {
+  margin: 0;
+  padding: 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-strong);
+}
+
 .content-section {
   margin-top: 32px;
 }
