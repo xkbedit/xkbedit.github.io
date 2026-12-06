@@ -1,2 +1,4 @@
 node_modules/
 public/bundle.js
+public/brotli_wasm_bg.wasm
+public/404.html
