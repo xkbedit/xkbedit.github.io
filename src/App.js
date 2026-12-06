@@ -849,15 +849,6 @@ const App = ({ initialRouteToken = null }) => {
           {
             type: 'button',
             className: 'text-action text-action--strong',
-            onClick: openShareModal
-          },
-          'Share URL'
-        ),
-        e(
-          'button',
-          {
-            type: 'button',
-            className: 'text-action text-action--strong',
             onClick: () => downloadFile('mc', xkbSnippet, 'application/octet-stream')
           },
           'Download mc'
