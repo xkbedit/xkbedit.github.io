@@ -16,44 +16,65 @@ const getTriggerRemaps = triggers => {
   return triggerRemaps;
 };
 
-const createRemapsLua = (remaps, triggers = {}) => {
+const createRemapsLua = (remaps, triggers = {}, options = {}) => {
   const exportedRemaps = {
     ...remaps,
     ...getTriggerRemaps(triggers)
   };
-  const lines = [
-    'return {',
-    '    remapped_kb = {'
-  ];
+  const keys = Object.keys(exportedRemaps).sort();
 
-  Object.keys(exportedRemaps).sort().forEach(fromKey => {
-    lines.push(`        ["${escapeLuaString(fromKey)}"] = "${escapeLuaString(exportedRemaps[fromKey])}",`);
+  if (options.legacyFormat) {
+    const lines = [
+      'return {',
+      '    remapped_kb = {'
+    ];
+
+    keys.forEach(fromKey => {
+      lines.push(`        ["${escapeLuaString(fromKey)}"] = "${escapeLuaString(exportedRemaps[fromKey])}",`);
+    });
+
+    lines.push(
+      '',
+      '    },',
+      '',
+      '    normal_kb = {',
+      '',
+      '    },',
+      '',
+      '}'
+    );
+
+    return lines.join('\n');
+  }
+
+  const lines = ['return {'];
+
+  keys.forEach(fromKey => {
+    lines.push(`    ["${escapeLuaString(fromKey)}"] = "${escapeLuaString(exportedRemaps[fromKey])}",`);
   });
 
-  lines.push(
-    '',
-    '    },',
-    '',
-    '    normal_kb = {',
-    '',
-    '    },',
-    '',
-    '}'
-  );
+  lines.push('', '}');
 
   return lines.join('\n');
 };
 
+const stripLuaLineComments = source => source.replace(/--[^\n]*/g, '');
+
 const parseRemapsLua = source => {
   const remaps = {};
-  const remappedBlock = source.match(/remapped_kb\s*=\s*\{([\s\S]*?)\}/);
-  if (!remappedBlock) return { remaps, importedCount: 0 };
+  const cleaned = stripLuaLineComments(source);
+  const remappedBlock = cleaned.match(/remapped_kb\s*=\s*\{([\s\S]*?)\}/);
+  const targetBlock = remappedBlock
+    ? remappedBlock[1]
+    : (cleaned.match(/return\s*\{([\s\S]*?)\}/) || [])[1];
+
+  if (!targetBlock) return { remaps, importedCount: 0 };
 
   const entryPattern = /\[\s*"((?:\\"|[^"])*)"\s*\]\s*=\s*"((?:\\"|[^"])*)"/g;
   let match;
   let importedCount = 0;
 
-  while ((match = entryPattern.exec(remappedBlock[1]))) {
+  while ((match = entryPattern.exec(targetBlock))) {
     remaps[unescapeLuaString(match[1])] = unescapeLuaString(match[2]);
     importedCount += 1;
   }
